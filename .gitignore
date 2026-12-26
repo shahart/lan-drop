@@ -1,0 +1,9 @@
+node_modules/
+.cloudflare-dist/
+test-results/
+playwright-report/
+.DS_Store
+
+# Local HTTPS certificates (never commit private keys)
+lan-drop-cert.pem
+lan-drop-key.pem

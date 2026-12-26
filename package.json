@@ -1,0 +1,21 @@
+{
+  "name": "lan-drop",
+  "version": "0.8.0",
+  "private": true,
+  "description": "Simple local-network peer-to-peer file transfer with automatic device discovery",
+  "scripts": {
+    "start": "node server.js",
+    "build:cloudflare": "node scripts/build-cloudflare.mjs",
+    "deploy:cloudflare": "npm run build:cloudflare && wrangler deploy",
+    "test": "node --test && playwright test"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.1",
+    "qrcode-generator": "2.0.4",
+    "wrangler": "4.176.2"
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "lan-drop",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-12-26",
+  "vars": {
+    "GA_MEASUREMENT_ID": "G-7Z00GKTTQT"
+  },
+  "assets": {
+    "directory": ".cloudflare-dist",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "InviteRoom" },
+      { "name": "LIMITS", "class_name": "InviteRateLimiter" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["InviteRoom"] },
+    { "tag": "v2", "new_sqlite_classes": ["InviteRateLimiter"] }
+  ],
+  "observability": {
+    "logs": {
+      "enabled": false,
+      "invocation_logs": false,
+      "persist": false
+    }
+  }
+}
