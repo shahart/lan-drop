@@ -14,7 +14,7 @@
     "node": ">=18"
   },
   "devDependencies": {
-    "@playwright/test": "^1.56.1",
+    "@playwright/test": "^1.66.1",
     "qrcode-generator": "2.0.4",
     "wrangler": "4.176.2"
   }

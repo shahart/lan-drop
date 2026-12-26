@@ -44,32 +44,6 @@ This is the simple HTTP mode. On remote devices, it supports memory-fallback rec
 | [Phone-to-desktop alternatives](./ALTERNATIVES.md) | LocalSend, Android Quick Share, SMB, FTP/SFTP, and cloud options |
 | [Cloudflare hosted mode](./CLOUDFLARE.md) | One-time Worker deployment, invite links and QR, direct-connect limits |
 
-## v0.6.4 changes
-
-- Use native label activation for the file picker on mobile browsers, and keep the picker disabled unless the WebRTC DataChannel is ready.
-- Generate device and transfer IDs with a fallback when `crypto.randomUUID()` is unavailable on plain HTTP LAN pages; cover that path in unit and Playwright tests.
-- Add Playwright browser coverage for an Android Chrome-like sender and desktop Chrome receiver, including file selection, approval, byte-verified transfers in both directions, and reconnect. This uses browser emulation, not a physical phone.
-- Document FTP/SFTP as an option for persistent desktop folders, with a recommendation to use encrypted SFTP or FTPS instead of plain FTP.
-- Log picker activity, file offers, signaling outcomes, receiver arrival, and approval to the Node terminal with device names, filename, and size. These are client-reported events, not proof of completed transfer. File bytes remain in the browser-to-browser DataChannel.
-
-- Treat an open WebRTC DataChannel as the authoritative send-ready signal; tolerate temporary `RTCPeerConnection.connectionState` lag while the channel remains open.
-- Keep file selection disabled when the DataChannel is not open or the peer connection is terminal (`failed` / `closed`).
-- Install the receiver-decision listener before sending file metadata, preventing a fast response from racing ahead of the listener.
-- Report file-selection and connection errors instead of silently returning.
-- Reject the approval wait promptly if the DataChannel closes.
-
-## v0.7.0 changes
-
-- Add optional Cloudflare hosted mode with seven-character, 40-minute invite rooms and QR sharing, so devices can pair without a computer running the local Node.js server.
-- Keep file contents on the direct browser-to-browser WebRTC DataChannel.
-- Improve room and connection status messaging, including the connected-device state.
-- Limit room creation and join attempts per source IP to reduce invite guessing and endpoint abuse.
-
-## v0.8.0 changes
-
-- Show incoming-file approval in a centered HTML modal with clear Accept and Reject actions.
-- Pressing Escape rejects the pending file offer instead of silently dismissing the approval prompt.
-
 ## Development
 
 ```bash
