@@ -17,10 +17,16 @@
       { "name": "LIMITS", "class_name": "InviteRateLimiter" }
     ]
   },
-  "migrations": [
-    { "tag": "v1", "new_sqlite_classes": ["InviteRoom"] },
-    { "tag": "v2", "new_sqlite_classes": ["InviteRateLimiter"] }
-  ],
+  "exports": {
+    "InviteRoom": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    },
+    "InviteRateLimiter": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  },
   "observability": {
     "logs": {
       "enabled": false,

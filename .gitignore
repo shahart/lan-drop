@@ -7,3 +7,11 @@ playwright-report/
 # Local HTTPS certificates (never commit private keys)
 lan-drop-cert.pem
 lan-drop-key.pem
+
+# wrangler files
+.wrangler
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example
+.cloudflare/

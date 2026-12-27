@@ -3,9 +3,19 @@ import { mkdir, copyFile, rm } from "node:fs/promises";
 const root=new URL("../",import.meta.url);
 const out=new URL("../.cloudflare-dist/",import.meta.url);
 const files=[
-  "index.html","app.js","transfer-storage.js","transfer-metrics.js","connection-state.js",
-  "transfer-protocol.js","identity.js","manifest.json",
-  "icons/icon-192.png","icons/icon-512.png","vendor/qrcode-generator.mjs","vendor/qrcode-generator.LICENSE"
+  "index.html",
+  "i18n.js",
+  "app.js",
+  "transfer-storage.js",
+  "transfer-metrics.js",
+  "connection-state.js",
+  "transfer-protocol.js",
+  "identity.js",
+  "manifest.json",
+  "icons/icon-192.png",
+  "icons/icon-512.png",
+  "vendor/qrcode-generator.mjs",
+  "vendor/qrcode-generator.LICENSE"
 ];
 await rm(out,{recursive:true,force:true});
 await mkdir(out,{recursive:true});

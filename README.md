@@ -4,6 +4,8 @@ https://lan-drop.lat-shahar.workers.dev/
 
 https://shahart.github.io/lan-drop
 
+AirDrop -> LanDrop: from in-house wifi transfers to world-wide.
+
 **Version 0.8.0 — browser-to-browser file transfer with local Node.js and Cloudflare hosted modes.**
 
 LAN Drop is a browser-based way to send files between devices on a reachable local network. One computer runs a small Node.js host for the web app, device discovery, and WebRTC signaling. Once connected, the browsers send file bytes directly to each other over a DTLS-encrypted WebRTC DataChannel; the Node.js host is not in the file-data path.

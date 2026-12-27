@@ -32,6 +32,10 @@ import qrcode from "./vendor/qrcode-generator.mjs";
     else if (/Linux/i.test(platform) || /Linux/i.test(ua)) os = "Linux";
     return os ? `${browser} (${os})` : browser;
   }
+  function isTargetIOSVersion() {
+    const match = navigator.userAgent.match(/OS (\d+)[._](\d+)[._](\d+)/);
+    return !!match && match[0].replace("OS ", "").replaceAll("_", ".") === "27.3.1";
+  }
   let pc = null, channel = null, remotePeer = null, pendingIncoming = null, activeOutgoing = null, lastOutgoingName = "file";
   let busySending = false, connecting = false, remoteCandidates = [], localCandidates = [], signalingReady = false;
   let disconnectTimer = null, pollTimer = null, pollInFlight = false, pollGeneration = 0, pollController = null;
@@ -41,8 +45,9 @@ import qrcode from "./vendor/qrcode-generator.mjs";
   const ACK_WINDOW = 512 * 1024;
   const readyFiles = [];
 
-  function status(message, kind="") { $("connectionStatus").textContent = message; $("connectionStatus").className = "status " + kind; }
-  function transfer(message) { $("transferStatus").textContent = message; }
+  function localize(message) { return window.LAN_DROP_T ? window.LAN_DROP_T(message) : message; }
+  function status(message, kind="") { $("connectionStatus").textContent = localize(message); $("connectionStatus").className = "status " + kind; }
+  function transfer(message) { $("transferStatus").textContent = localize(message); }
   function requestNotificationsFromGesture() {
     if(notificationPrompted||typeof Notification!=="function"||Notification.permission!=="default")return;
     notificationPrompted=true;
@@ -155,6 +160,13 @@ import qrcode from "./vendor/qrcode-generator.mjs";
     renderPeers();
   }
   function setupChannel(ch) {
+    // Temporary diagnostics
+    ch.addEventListener("open", () => {
+      console.log("[WebRTC] Data channel OPEN");
+    });
+    ch.addEventListener("error", (event) => {
+      console.error("[WebRTC] Data channel ERROR:", event);
+    });
     channel = ch; ch.binaryType = "arraybuffer"; ch.bufferedAmountLowThreshold = 256 * 1024;
     ch.onopen = () => {
       connecting = false; heartbeatMisses = 0; startHeartbeat(ch);
@@ -233,7 +245,28 @@ import qrcode from "./vendor/qrcode-generator.mjs";
     clearTimeout(disconnectTimer);
     disconnectTimer = null;
     remotePeer = peerId; remoteCandidates = []; localCandidates = []; signalingReady = false; connecting = true;
-    const connection = new RTCPeerConnection({ iceServers:[] });
+    const connection = new RTCPeerConnection({ iceServers:[    {
+      urls: "stun:stun.l.google.com:19302"
+    }] });
+    // Temporary WebRTC diagnostics
+    connection.addEventListener("iceconnectionstatechange", () => {
+      console.log("[WebRTC] ICE connection:", connection.iceConnectionState);
+    });
+
+    connection.addEventListener("icegatheringstatechange", () => {
+      console.log("[WebRTC] ICE gathering:", connection.iceGatheringState);
+    });
+
+    connection.addEventListener("icecandidate", (event) => {
+      if (event.candidate) {
+        console.log("[WebRTC] Candidate:", event.candidate.type);
+      } else {
+        console.log("[WebRTC] Candidate gathering complete");
+      }
+    });
+    connection.addEventListener("connectionstatechange", () => {
+      console.log("[WebRTC] Connection:", connection.connectionState);
+    });
     pc = connection;
     connection.onicecandidate = event => { if (!event.candidate) return; if (signalingReady) sendSignal({ type:"candidate", candidate:event.candidate }).catch(e => status(e.message,"bad")); else localCandidates.push(event.candidate); };
     connection.onconnectionstatechange = () => {
@@ -799,7 +832,7 @@ import qrcode from "./vendor/qrcode-generator.mjs";
     $("hostedPanel").classList.remove("hidden");
     $("appSubtitle").textContent="Direct file transfer; signaling via Cloudflare";
     $("aboutDescription").textContent="Files travel directly between browsers over an encrypted WebRTC DataChannel. Cloudflare hosts the app and relays invite-room signaling only; file contents are not sent to Cloudflare. Invite codes grant access to a two-device room and are not identity verification.";
-    $("appFoot").textContent=/^G-[A-Z0-9]+$/.test(window.__LANDROP_GA_ID__||"")?"Google Analytics is enabled for this hosted page. File contents travel directly between browsers and are not sent to Google. Keep both pages open during transfer.":"Google Analytics is disabled until configured. Keep both pages open during transfer. Internet access is needed for the hosted page and signaling; WebRTC file traffic travels directly when the network allows it.";
+    $("appFoot").textContent=/^G-[A-Z0-9]+$/.test(window.__LANDROP_GA_ID__||"")?"File contents travel directly between browsers and are not sent to Google. Keep both pages open during transfer.":"Keep both pages open during transfer. Internet access is needed for the hosted page and signaling; WebRTC file traffic travels directly when the network allows it.";
     $("connectionStatus").textContent="Create an invite or join with a code to discover the other device.";
     $("createRoom").addEventListener("click",()=>void createHostedRoom());
     $("joinRoom").addEventListener("click",()=>{ $("hostedJoinForm").classList.remove("hidden"); $("roomCodeInput").focus(); });

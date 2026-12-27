@@ -6,16 +6,24 @@
   "scripts": {
     "start": "node server.js",
     "build:cloudflare": "node scripts/build-cloudflare.mjs",
-    "deploy:cloudflare": "npm run build:cloudflare && wrangler deploy",
-    "test": "node --test && playwright test"
+    "dev": "npm run build:cloudflare && cf dev",
+    "build": "npm run build:cloudflare && cf build",
+    "deploy": "npm run build:cloudflare && cf deploy",
+    "deploy:dry": "npm run build:cloudflare && cf deploy --dry-run",
+    "deploy:wrangler": "npm run build:cloudflare && wrangler deploy",
+    "deploy:wrangler:dry": "npm run build:cloudflare && wrangler deploy --dry-run",
+    "test": "node --test && playwright test",
+    "cf-typegen": "cf workers types"
   },
   "type": "module",
   "engines": {
-    "node": ">=18"
+    "node": ">=22.18.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
+    "cf": "^1.4.0",
     "qrcode-generator": "2.0.4",
+    "typescript": "^7.1.2",
     "wrangler": "4.176.2"
   }
 }
