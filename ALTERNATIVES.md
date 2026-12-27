@@ -10,6 +10,7 @@ If you do not want to use LAN Drop or a cable, these are practical ways to move 
 | **Google Quick Share** | No native iPhone support | Yes | Yes, on Windows | Nearby device transfer using Wi-Fi/Ethernet and Bluetooth |
 | **Windows SMB shared folder** | Yes, through Files | Yes, with an SMB-capable file manager | No separate transfer app; Windows hosts the share | Phone connects to a folder shared by Windows |
 | **Cloud drive** | Yes | Yes | Browser or provider app | Upload to cloud, then download/sync to desktop |
+| **Snapdrop / PairDrop** | Yes | Yes | No | Direct WebRTC transfer; hosted signaling, with optional link-upload features depending on service |
 | **FTP / SFTP server** | Yes, with a client | Yes, with a client | Server on desktop; client on phone | Phone uploads to a persistent desktop folder |
 | **LAN Drop** | Browser | Browser | Node.js host on one LAN computer | Direct WebRTC DataChannel after local signaling |
 
@@ -50,7 +51,36 @@ Sources: [Apple: connect iPhone to a computer or file server](https://support.ap
 
 OneDrive, iCloud Drive, Google Drive, and similar services work when the phone and desktop are on different networks. Upload from the phone and download or sync on the desktop. This is convenient, but it uses an internet connection, uploads data to a provider, and may be constrained by account storage or upload speed.
 
-## 5. Simple.Savr (ssavr.com) — browser-based shared space and clipboard
+## 5. Snapdrop — browser-based AirDrop-style transfer
+
+[Snapdrop](https://snapdrop.net/) is a browser-based file-sharing service inspired by Apple AirDrop. Open it on two devices and, in its nearby-device flow, select the other device and approve the incoming transfer. Its direct-transfer flow uses WebRTC: a signaling service introduces the browsers, while file data travels directly between them.
+
+There are a few related projects and deployment models worth distinguishing:
+
+- **Current snapdrop.net:** The service offers direct device-to-device transfers. Devices on the same Wi-Fi can discover each other; devices on different networks can be linked using a code or QR code. It also has a separate **Share a Link** option; that uploads the file to LimeWire storage and is not a peer-to-peer transfer. See the [direct-transfer announcement](https://snapdrop.net/blog/snapdrop-direct-transfer-back/) and [privacy policy](https://snapdrop.net/privacy/).
+- **Classic open-source Snapdrop:** The original [SnapDrop/snapdrop repository](https://github.com/SnapDrop/snapdrop) remains available for self-hosting. Its README describes a PWA using WebRTC, WebSockets and a Node.js backend, and notes that Snapdrop was acquired by LimeWire.
+- **PairDrop:** [PairDrop](https://github.com/schlagmichdoch/PairDrop) is a community fork in the Snapdrop family. It adds features such as paired devices and temporary public rooms for Internet transfers, alongside local-network discovery. It can be self-hosted; see its documentation for deployment and configuration details.
+
+### Snapdrop / PairDrop vs. LAN Drop
+
+| Dimension | Snapdrop direct-transfer flow | PairDrop | LAN Drop |
+|---|---|---|---|
+| User interface | Public browser service | Public browser service or self-hosted instance | Browser UI served by a local Node.js host |
+| Discovery | Same-Wi-Fi discovery; code/QR linking for other networks | Local discovery, paired devices and temporary public rooms | Local Node.js host maintains the device list |
+| File path | Direct WebRTC peer-to-peer transfer | Direct WebRTC peer-to-peer transfer | Direct WebRTC DataChannel |
+| Server handles file bytes | Not in the direct-transfer flow; Share a Link is a separate LimeWire upload | Not in the direct peer-to-peer flow | No; Node.js host does not receive file payloads |
+| Receiver approval | Receiver can accept or decline | Receiver can accept or decline | Receiver approves each incoming transfer |
+| Hosting | Public service or self-hosted classic project | Public service or self-hosted fork | One computer runs the Node.js host on the LAN |
+| Cross-network pairing | Code or QR linking is offered by the current service | Paired devices / temporary rooms | Not part of the current local Node.js mode |
+| Main trade-off | Convenient public service; distinguish direct transfer from hosted link sharing | More features and flexible hosting, with more configuration choices | Local control and no cloud file storage, but requires a reachable local host |
+
+**What LAN Drop can learn from them:** Snapdrop's simple interaction—devices appear, select a recipient, and the recipient approves—is closely aligned with LAN Drop's goals. PairDrop also demonstrates possible future directions such as paired-device identity, temporary rooms, and configurable connectivity options. Those would be separate architectural additions; they are not part of LAN Drop's current local-only design.
+
+**Important distinction:** Snapdrop's direct WebRTC flow and its Share a Link upload flow have different data paths. The classic Snapdrop source, the current snapdrop.net service, and PairDrop are related but are not interchangeable implementations.
+
+Sources: [Snapdrop current service](https://snapdrop.net/), [Snapdrop direct-transfer announcement](https://snapdrop.net/blog/snapdrop-direct-transfer-back/), [Snapdrop privacy policy](https://snapdrop.net/privacy/), [classic Snapdrop repository](https://github.com/SnapDrop/snapdrop), [PairDrop repository](https://github.com/schlagmichdoch/PairDrop).
+
+## 6. Simple.Savr (ssavr.com) — browser-based shared space and clipboard
 
 [Simple.Savr](https://www.ssavr.com/) is another browser-only way to move text and files between devices. Its model is closer to a **shared, temporary online drop/clipboard** than to a direct peer-to-peer transfer:
 
@@ -76,7 +106,7 @@ OneDrive, iCloud Drive, Google Drive, and similar services work when the phone a
 
 **What LAN Drop can learn from it:** a synchronized text/clipboard panel, an optional temporary shared drop, and resumable transfers are useful product ideas. They are not currently implemented in LAN Drop. A temporary shared drop would require a deliberate change in architecture because it implies storing file data somewhere; it should not be confused with the current direct-transfer design.
 
-**Source and verification note:** the descriptions and limits above summarize Simple.Savr's own [FAQ](https://www.ssavr.com/faq), [features page](https://www.ssavr.com/features), [changelog](https://www.ssavr.com/changelog), [Secret Notes page](https://www.ssavr.com/secret-notes), and [privacy policy](https://www.ssavr.com/privacy-policy), consulted on  December 2026. These are vendor-published claims; we have not independently audited Simple.Savr's implementation, encryption, storage, or deletion behavior. Limits and product behavior can change.
+**Source and verification note:** the descriptions and limits above summarize Simple.Savr's own [FAQ](https://www.ssavr.com/faq), [features page](https://www.ssavr.com/features), [changelog](https://www.ssavr.com/changelog), [Secret Notes page](https://www.ssavr.com/secret-notes), and [privacy policy](https://www.ssavr.com/privacy-policy), consulted on December 23, 2026. These are vendor-published claims; we have not independently audited Simple.Savr's implementation, encryption, storage, or deletion behavior. Limits and product behavior can change.
 
 ## FTP / SFTP server on the desktop — useful for repeat transfers
 
@@ -89,4 +119,3 @@ Compared with an FTP-style server, LAN Drop needs no client installation and ask
 LAN Drop is useful when you want to avoid installing a native client on the phone and desktop: open a browser on both devices, connect through a local Node.js host or Cloudflare's automatic discovery, and let the receiver approve. The actual file bytes travel directly over WebRTC. The local Node.js service is intended only for a trusted LAN; see [Security](./SECURITY.md).
 
 Cloudflare-hosted LAN Drop uses automatic discovery grouped by the public IP observed by Cloudflare. Devices behind the same CGNAT, corporate NAT, or VPN may appear together, and this does not prove shared Wi-Fi membership. Each device confirms a connection and the receiver approves each file. File bytes still travel directly over WebRTC. See [Cloudflare hosted mode](./CLOUDFLARE.md).
-

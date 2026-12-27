@@ -4,7 +4,9 @@ https://lan-drop.lat-shahar.workers.dev/
 
 https://shahart.github.io/lan-drop
 
-AirDrop -> LanDrop: from in-house wifi transfers to world-wide.
+AirDrop -> LanDrop: in-house wifi transfers.
+
+<img src="./icons/icon.png" width="10%">
 
 **Version 0.9.0 — browser-to-browser file transfer with local Node.js and Cloudflare hosted modes.**
 
