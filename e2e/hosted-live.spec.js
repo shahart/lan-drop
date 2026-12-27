@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 
 const hostedURL = process.env.LANDROP_HOSTED_URL?.replace(/\/$/, "");
 
-test("deployed Cloudflare room connects browsers and transfers approved file bytes", async ({ browser }) => {
+test("deployed Cloudflare discovery connects browsers and transfers approved file bytes", async ({ browser }) => {
   test.skip(!hostedURL, "Set LANDROP_HOSTED_URL to run the live Cloudflare check.");
   const mobileContext = await browser.newContext({ ...devices["Pixel 7"], serviceWorkers:"block" });
   const desktopContext = await browser.newContext({ ...devices["Desktop Chrome"], serviceWorkers:"block" });
@@ -23,26 +23,15 @@ test("deployed Cloudflare room connects browsers and transfers approved file byt
 
   try {
     await sender.goto(`${hostedURL}/?${validation}`);
-    await expect(sender.locator("#hostedPanel")).toBeVisible();
-    await expect(sender.locator("#hostedInvite")).toBeHidden();
+    await expect(sender.locator("#peerList")).toBeVisible();
     expect(await sender.evaluate(()=>window.__LANDROP_HOSTED__)).toBe(true);
-
-    await sender.getByRole("button",{name:"Create invite"}).click();
-    await expect(sender.locator("#roomQr svg")).toBeVisible();
-    const code=await sender.locator("#roomCodeValue").textContent();
-    expect(code).toMatch(/^[A-HJ-NP-Z2-9]{7}$/);
-    const qrBox=await sender.locator("#roomQr svg").boundingBox();
-    expect(qrBox?.width).toBeGreaterThan(200);
-    expect(qrBox?.width).toBeLessThanOrEqual(210);
-    const invite=await sender.locator("#roomInviteLink").inputValue();
-    expect(invite).toContain(`#room=${code}`);
-
-    await receiver.goto(invite);
+    await receiver.goto(`${hostedURL}/?${validation}-receiver`);
     const receiverName=await receiver.locator("#deviceName").inputValue();
-    await expect(receiver.locator("#roomCodeValue")).toHaveText(code);
     const senderPeer=sender.locator(".peer",{hasText:receiverName});
     await expect(senderPeer.getByRole("button",{name:"Connect"})).toBeVisible({timeout:30_000});
     await senderPeer.getByRole("button",{name:"Connect"}).click();
+    await expect(receiver.locator("#connectionRequest")).toBeVisible({timeout:15_000});
+    await receiver.getByRole("button",{name:"Accept connection"}).click();
     await expect(sender.locator("#peerState")).toHaveText("Connected",{timeout:30_000});
     await expect(receiver.locator("#peerState")).toHaveText("Connected",{timeout:30_000});
     await expect(sender.locator("#peerList")).toContainText("Connected to another device.");
@@ -64,9 +53,6 @@ test("deployed Cloudflare room connects browsers and transfers approved file byt
     expect(pageErrors).toEqual([]);
   } finally {
     for (const page of [sender,receiver]) {
-      if (await page.locator("#leaveRoom").isVisible().catch(()=>false)) {
-        await page.locator("#leaveRoom").click().catch(()=>{});
-      }
     }
     await Promise.allSettled([mobileContext.close(),desktopContext.close()]);
   }

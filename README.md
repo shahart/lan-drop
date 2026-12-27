@@ -6,7 +6,7 @@ https://shahart.github.io/lan-drop
 
 AirDrop -> LanDrop: from in-house wifi transfers to world-wide.
 
-**Version 0.8.0 — browser-to-browser file transfer with local Node.js and Cloudflare hosted modes.**
+**Version 0.9.0 — browser-to-browser file transfer with local Node.js and Cloudflare hosted modes.**
 
 LAN Drop is a browser-based way to send files between devices on a reachable local network. One computer runs a small Node.js host for the web app, device discovery, and WebRTC signaling. Once connected, the browsers send file bytes directly to each other over a DTLS-encrypted WebRTC DataChannel; the Node.js host is not in the file-data path.
 
@@ -14,7 +14,7 @@ The app requests browser notification permission during the first peer connectio
 
 ## Hosted mode without a LAN server
 
-Deploy the optional Cloudflare Worker once, then open its HTTPS URL on your devices. Create a two-device invite and share its link/code or QR. Cloudflare hosts the app and handles signaling; file data stays in the browsers' direct WebRTC connection. See [Cloudflare hosted mode](./CLOUDFLARE.md) for setup and direct-connect limits. Local Node mode remains available.
+Deploy the optional Cloudflare Worker once, then open its HTTPS URL on your devices. Devices sharing the public IP Cloudflare sees appear automatically; select **Connect** and accept the request on the other device. Cloudflare hosts the app and handles signaling; file data stays in the browsers' direct WebRTC connection. Public-IP discovery can include devices behind the same CGNAT, corporate NAT, or VPN and does not prove shared Wi-Fi membership. See [Cloudflare hosted mode](./CLOUDFLARE.md) for setup and direct-connect limits. Local Node mode remains available independently.
 
 > **GitHub Pages is a visual preview only.** The static page in [`docs/`](./docs/) does not discover devices or transfer files. Use local Node mode or deploy the hosted Worker described in [`CLOUDFLARE.md`](./CLOUDFLARE.md).
 
@@ -39,12 +39,12 @@ This is the simple HTTP mode. On remote devices, it supports memory-fallback rec
 | Guide | Contents |
 |---|---|
 | [Architecture](./ARCHITECTURE.md) | Runtime topology, WebRTC sequence, components, privacy boundaries, and why a local Node.js host is needed |
-| [Security](./SECURITY.md) | Current v0.8.0 threat model, network exposure, limitations, and safe-use recommendations |
+| [Security](./SECURITY.md) | Current v0.9.0 threat model, network exposure, limitations, and safe-use recommendations |
 | [Large files, speed, and ETA](./LARGE_FILES.md) | Streaming receive modes, HTTPS setup, 1.5 GB target, throughput and ETA behavior |
 | [Platform support](./PLATFORM_SUPPORT.md) | Windows, Android, macOS, iOS/iPadOS, Linux, and browser API compatibility matrix |
 | [Windows 11 setup](./WINDOWS.md) | Native Node.js setup, PowerShell commands, firewall, LAN access, and HTTPS |
 | [Phone-to-desktop alternatives](./ALTERNATIVES.md) | LocalSend, Android Quick Share, SMB, FTP/SFTP, and cloud options |
-| [Cloudflare hosted mode](./CLOUDFLARE.md) | One-time Worker deployment, invite links and QR, direct-connect limits |
+| [Cloudflare hosted mode](./CLOUDFLARE.md) | One-time Worker deployment, public-IP device discovery, direct-connect limits |
 
 ## Development
 
@@ -86,4 +86,4 @@ lan-drop/
 
 ### Mobile browser note
 
-Mobile browsers can suspend background pages while their system file picker is open. LAN Drop v0.8.0 has a two-minute presence grace period and resumes polling on foreground. File selection follows the DataChannel's open state; temporary peer-connection state lag does not disable an otherwise-open channel. See [Platform support](./PLATFORM_SUPPORT.md).
+Mobile browsers can suspend background pages while their system file picker is open. Local Node mode has a two-minute presence grace period; Cloudflare hosted mode expires discovery presence after 20 seconds and refreshes it when the page resumes. File selection follows the DataChannel's open state; temporary peer-connection state lag does not disable an otherwise-open channel. See [Platform support](./PLATFORM_SUPPORT.md).

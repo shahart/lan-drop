@@ -5,42 +5,48 @@ import { InviteRateLimiter, InviteRoom, default as worker } from "../cloudflare/
 function roomHarness(){
   const store=new Map();
   const room=new InviteRoom({storage:{get:async key=>store.get(key),put:async(key,value)=>store.set(key,value),delete:async key=>store.delete(key),setAlarm:async()=>{}}});
-  const call=async(path,{method="GET",body,session="",code=""}={})=>{
-    const headers=new Headers();if(session)headers.set("x-room-session",session);if(code)headers.set("x-room-code",code);
-    if(body!==undefined)headers.set("content-type","application/json");
-    const response=await room.fetch(new Request("https://room"+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body)}));
+  const call=async(path,{method="GET",body,session=""}={})=>{
+    const headers=new Headers();if(session)headers.set("x-device-session",session);
+    const response=await room.fetch(new Request("https://presence"+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body)}));
     return{status:response.status,data:await response.json()};
   };
   return{call,store,room};
 }
 
-test("invite room issues scoped sessions, enforces two members, and carries signaling only",async()=>{
+test("IP registry issues authenticated sessions and relays signaling between discovered devices",async()=>{
   const {call}=roomHarness();
-  const first=await call("/create",{method:"POST",body:{code:"ABCDEFGHJKLMNPQRSTUVWXYZ234567",id:"device-one-123",name:"Desktop"}});
-  assert.equal(first.status,200);assert.equal(first.data.code,"ABCDEFGHJKLMNPQRSTUVWXYZ234567");
-  const second=await call("/join",{method:"POST",body:{code:first.data.code,id:"device-two-123",name:"Phone"},code:first.data.code});
-  assert.equal(second.status,200);
-  const duplicate=await call("/join",{method:"POST",body:{id:"device-one-123",name:"Spoof"},code:first.data.code});
-  assert.equal(duplicate.status,409);
-  const third=await call("/join",{method:"POST",body:{id:"device-three-12",name:"Third"},code:first.data.code});
-  assert.equal(third.status,409);
-  const unauthorized=await call("/api/poll?id=device-one-123");assert.equal(unauthorized.status,403);
-  await call("/api/register",{method:"POST",session:first.data.session,body:{id:"device-one-123",name:"Desktop"}});
-  await call("/api/register",{method:"POST",session:second.data.session,body:{id:"device-two-123",name:"Phone"}});
-  const signal=await call("/api/signal",{method:"POST",session:first.data.session,body:{from:"device-one-123",to:"device-two-123",message:{type:"offer",description:{type:"offer",sdp:"test"}}}});
+  const first=await call("/api/register",{method:"POST",body:{id:"device-one-123",name:"Desktop",build:"test"}});
+  const second=await call("/api/register",{method:"POST",body:{id:"device-two-123",name:"Phone"}});
+  assert.equal(first.status,200);assert.ok(first.data.session);assert.notEqual(first.data.session,second.data.session);
+  assert.equal((await call("/api/poll")).status,403);
+  const visible=await call("/api/poll",{session:first.data.session});
+  assert.deepEqual(visible.data.peers.map(peer=>peer.id),["device-two-123"]);
+  const signal=await call("/api/signal",{method:"POST",session:first.data.session,body:{to:"device-two-123",message:{type:"offer",description:{type:"offer",sdp:"test"}}}});
   assert.equal(signal.status,200);
-  const poll=await call("/api/poll?id=device-two-123",{session:second.data.session});
-  assert.equal(poll.data.messages.length,1);assert.equal(poll.data.messages[0].message.type,"offer");
+  const received=await call("/api/poll",{session:second.data.session});
+  assert.equal(received.data.messages.length,1);assert.equal(received.data.messages[0].message.type,"offer");
+  assert.equal(received.data.messages[0].from.name,"Desktop");
   const oversized=await call("/api/signal",{method:"POST",session:first.data.session,body:{to:"device-two-123",message:{type:"offer",sdp:"x".repeat(65_000)}}});
   assert.equal(oversized.status,400);
 });
 
-test("invite room alarm deletes expired presence and signaling storage",async()=>{
+test("presence expires after twenty seconds and leave unregisters the session",async()=>{
   const {call,store,room}=roomHarness();
-  await call("/create",{method:"POST",body:{code:"ABCDEFGHJKLMNPQRSTUVWXYZ23",id:"device-one-123",name:"Desktop"}});
-  const saved=store.get("room");saved.createdAt=0;store.set("room",saved);
+  const first=await call("/api/register",{method:"POST",body:{id:"device-one-123",name:"Desktop"}});
+  const second=await call("/api/register",{method:"POST",body:{id:"device-two-123",name:"Phone"}});
+  const registry=store.get("registry");registry.devices.find(device=>device.id==="device-two-123").lastSeen=Date.now()-21_000;store.set("registry",registry);
+  const poll=await call("/api/poll",{session:first.data.session});assert.equal(poll.data.peers.length,0);
+  await call("/api/leave",{method:"POST",session:first.data.session});
+  assert.equal((await call("/api/poll",{session:first.data.session})).status,403);
   await room.alarm();
-  assert.equal(store.has("room"),false);
+  assert.equal(store.has("registry"),false);
+});
+
+test("different connecting IPs use separate registries",async()=>{
+  const lookups=[];
+  const env={ROOMS:{idFromName:name=>(lookups.push(name),name),get:id=>({fetch:async request=>new Response(JSON.stringify({id,route:new URL(request.url).pathname}),{headers:{"content-type":"application/json"}})})},LIMITS:{idFromName:name=>name,get:()=>({fetch:async()=>new Response(null,{status:204})})}};
+  for(const ip of ["203.0.113.1","203.0.113.2"])await worker.fetch(new Request("https://drop.example/api/register",{method:"POST",headers:{"cf-connecting-ip":ip,"content-type":"application/json"},body:JSON.stringify({id:"device-one-123",name:"Device"})}),env);
+  assert.deepEqual(lookups,["203.0.113.1","203.0.113.2"]);
 });
 
 test("Worker enables hosted config and serves static assets through the binding",async()=>{
@@ -51,32 +57,20 @@ test("Worker enables hosted config and serves static assets through the binding"
   assert.equal(await asset.text(),"index");assert.equal(staticRequested,true);assert.equal(assetPath,"/");assert.equal(asset.headers.get("cache-control"),"no-store, no-cache, must-revalidate, max-age=0");
 });
 
-test("invite creation and join attempts have separate per-IP limits",async()=>{
+test("registration and signaling have separate per-IP rate limits",async()=>{
   const store=new Map();let alarmAt=0;
   const limiter=new InviteRateLimiter({storage:{get:async key=>store.get(key),put:async(key,value)=>store.set(key,value),delete:async key=>store.delete(key),setAlarm:async value=>{alarmAt=value;}}});
   const call=action=>limiter.fetch(new Request(`https://rate-limit/check?action=${action}`));
-  for(let i=0;i<20;i++)assert.equal((await call("join")).status,204);
-  assert.ok(alarmAt>Date.now());
-  const blockedJoin=await call("join");
-  assert.equal(blockedJoin.status,429);
-  assert.ok(Number(blockedJoin.headers.get("retry-after"))>0);
-  store.delete("bucket");
-  for(let i=0;i<10;i++)assert.equal((await call("create")).status,204);
-  assert.equal((await call("create")).status,429);
-  store.set("bucket",{windowStart:0,windowMs:1,count:1});
+  for(let i=0;i<30;i++)assert.equal((await call("register")).status,204);
+  assert.ok(alarmAt>Date.now());assert.equal((await call("register")).status,429);
+  for(let i=0;i<120;i++)assert.equal((await call("signal")).status,204);
+  assert.equal((await call("signal")).status,429);
   await limiter.alarm();
-  assert.equal(store.has("bucket"),false);
 });
 
-test("Worker rate-limits room joins before looking up the room",async()=>{
+test("Worker rate-limits registration before routing by observed public IP",async()=>{
   let limiterName="",roomLookup=false;
-  const env={
-    LIMITS:{idFromName:name=>(limiterName=name),get:()=>({fetch:async()=>new Response(JSON.stringify({error:"Too many invite attempts."}),{status:429,headers:{"retry-after":"120"}})})},
-    ROOMS:{idFromName:()=>{roomLookup=true;return"room";},get:()=>({fetch:async()=>new Response("unexpected")})}
-  };
-  const response=await worker.fetch(new Request("https://drop.example/api/room/join",{method:"POST",headers:{"content-type":"application/json","cf-connecting-ip":"203.0.113.8"},body:JSON.stringify({code:"ABCDEFG",id:"device-one-123"})}),env);
-  assert.equal(response.status,429);
-  assert.equal(response.headers.get("retry-after"),"120");
-  assert.equal(limiterName,"join:203.0.113.8");
-  assert.equal(roomLookup,false);
+  const env={LIMITS:{idFromName:name=>(limiterName=name),get:()=>({fetch:async()=>new Response(JSON.stringify({error:"Too many requests."}),{status:429,headers:{"retry-after":"120"}})})},ROOMS:{idFromName:()=>{roomLookup=true;return"registry";},get:()=>({fetch:async()=>new Response("unexpected")})}};
+  const response=await worker.fetch(new Request("https://drop.example/api/register",{method:"POST",headers:{"content-type":"application/json","cf-connecting-ip":"203.0.113.8"},body:JSON.stringify({id:"device-one-123"})}),env);
+  assert.equal(response.status,429);assert.equal(response.headers.get("retry-after"),"120");assert.equal(limiterName,"register:203.0.113.8");assert.equal(roomLookup,false);
 });

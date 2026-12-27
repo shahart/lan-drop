@@ -1,6 +1,6 @@
 # Cloudflare hosted mode
 
-Cloudflare Workers can host the app and its invite-room signaling service. After deployment, devices open the same HTTPS URL; nobody on the LAN needs to run `npm start`. Each sender/receiver pair uses a two-device room created in the app. Share the invite as text/link or scan its QR code.
+Cloudflare Workers host the app and its discovery/signaling service. After deployment, devices open the same HTTPS URL; nobody on the LAN needs to run `npm start`. Devices appear automatically when Cloudflare observes the same public IP. Select **Connect** and accept the incoming connection request.
 
 ## Deploy
 
@@ -9,44 +9,34 @@ Cloudflare Workers can host the app and its invite-room signaling service. After
 3. Run:
 
    ```bash
-   npm run deploy:cloudflare
+   npm run deploy:wrangler
    ```
 
-   This builds an allowlisted static app bundle and deploys the Worker, static assets, and SQLite-backed Durable Object binding from [`wrangler.jsonc`](./wrangler.jsonc). The first deploy creates the Durable Object namespace migration. Wrangler prints the public `workers.dev` URL when deployment completes.
+   This builds the static app bundle and deploys the Worker, static assets, and SQLite-backed Durable Object bindings from [`wrangler.jsonc`](./wrangler.jsonc). The existing `InviteRoom` and `InviteRateLimiter` classes and bindings are retained. Wrangler prints the public `workers.dev` URL when deployment completes.
 
-4. Open that HTTPS URL on both devices. One device chooses **Create invite**. The other scans the QR code or pastes the invite code. Then connect and approve the file as usual.
+4. Open that HTTPS URL on both devices. Wait for each device to appear, select **Connect**, and accept the request on the other device. Approve each incoming file as usual.
 
-You do not need a Cloudflare invitation number. You do need a Cloudflare account with Workers enabled. A custom domain is optional. The deployed `workers.dev` address is publicly reachable; a room invite is required to appear in its two-device room. Treat the invite like a temporary access credential.
+A custom domain is optional. The deployed `workers.dev` address is publicly reachable. Discovery is scoped by the public IP in `cf-connecting-ip`; it is not proof of shared Wi-Fi membership. Devices behind the same CGNAT, corporate NAT, or VPN can see each other.
 
 To check the generated static bundle without deploying, run `npm run build:cloudflare`. The bundle is written to the ignored `.cloudflare-dist/` directory.
 
 ## What Cloudflare handles
 
 - Workers Static Assets serves the browser app over HTTPS.
-- One SQLite-backed Durable Object stores presence and queued WebRTC signaling for each invite code. Rooms accept two active devices, expire 40 minutes after creation, and can be left from the app.
-- The QR is generated on the device by the bundled QR encoder. The invite URL keeps its code in the URL fragment, which browsers do not send as part of the page request. Joining then submits the code to the Worker over HTTPS.
+- A SQLite-backed Durable Object, reusing the deployed `InviteRoom` class and binding, stores temporary presence and bounded queued WebRTC signaling for each observed public IP. Devices expire after 20 seconds without a poll and can unregister when leaving.
+- Each temporary device receives a random session token for subsequent API requests. Device IDs, names, build IDs, presence, and signaling are temporary; there is no global device directory or persistent device identity.
+- Registration and signaling are rate-limited by the observed public IP through the existing `InviteRateLimiter` Durable Object binding.
 - File metadata and connection signaling pass through the Worker. File contents remain on the WebRTC DataChannel between browsers; the Worker has no file-upload endpoint.
 - Google Analytics loads on the hosted page using the configured `G-7Z00GKTTQT` measurement ID in `wrangler.jsonc`. It is not loaded in local Node mode. Google receives its standard page-usage and browser/device analytics data; file contents are never sent to Google Analytics.
 
-Cloudflare hosting does not turn the app into a file relay. This project deliberately configures no STUN or TURN service. Direct WebRTC is expected to work when both devices can reach each other on the LAN, but restrictive Wi-Fi, VPNs, client isolation, and some carrier or firewall setups can prevent a direct connection. Cross-network transfer is not promised. The Cloudflare mode is automated in unit tests; the hosted URL and physical-device connectivity still need real-device verification after deployment.
+Cloudflare hosting does not turn the app into a file relay. This project deliberately configures no STUN or TURN service. Restrictive Wi-Fi, VPNs, client isolation, and carrier or firewall setups can prevent a direct WebRTC connection. Cross-network transfer is not promised. Public-IP grouping can include devices outside the same Wi-Fi. The Worker and UI are covered by automated tests, while desktop, iPhone, Android, backgrounding, simultaneous clicks, and network changes still need real-device verification after deployment.
 
-## Security and costs
+## Security and request volume
 
-### Approximate requests during a transfer
+While both devices are open, each polls about every three seconds, roughly **40 polling requests per minute combined**. File contents travel directly between browsers, so the payload itself adds **zero Cloudflare requests**. Add a small, variable number of requests for loading, registration, and WebRTC signaling.
 
-File bytes travel directly between the browsers over WebRTC, so transferring a larger file does not upload its contents to Cloudflare. While both devices are in the invite room, each polls the Worker about every 3 seconds. That is roughly **40 polling requests per minute combined**. At an observed transfer speed of about **240 KB/s**, the polling estimate is:
+Registration is limited to 30 requests per observed IP per minute and signaling to 120 per observed IP per minute. Polling is not rate-limited. Requests count even when successful. A limit returns HTTP 429 with `Retry-After`; devices behind the same public IP share limits.
 
-| File size | Approximate transfer time | Approximate Cloudflare polling requests |
-| --- | ---: | ---: |
-| 1 MB | 4 seconds | 2–4 |
-| 10 MB | 42 seconds | 28 |
-| 100 MB | 7 minutes | 280 |
-| 500 MB | 35 minutes | 1,400 |
+The public app needs no login. Display names and session tokens do not establish human identity. The session token authenticates API requests for a temporary device session, and the connection confirmation plus incoming-file approval remain important. Do not treat public/shared network visibility as proof of trust.
 
-These are estimates, not fixed counts. Actual polling depends on transfer speed and how long the room stays open. Add a small, variable number of requests for loading the app, creating or joining the room, and exchanging WebRTC signaling. The file payload itself adds **zero Cloudflare requests**.
-
-The seven-character invite code is a short-lived bearer code. Anyone who obtains or guesses it may join an available room during its 40-minute lifetime, so share it only with the intended recipient. A room is limited to two active devices, but the invite is not identity verification. The public app itself needs no login, and signaling is held briefly by Cloudflare until polled. Avoid treating a shared or public network as trusted.
-
-Room creation is limited to 10 attempts per source IP per hour, and room joins to 20 attempts per source IP per 10 minutes. Each request to create or join counts, including successful requests; polling and WebRTC signaling do not count. When a limit is reached, the Worker returns HTTP 429 with a `Retry-After` value. Devices behind the same public IP share these limits.
-
-Workers and SQLite-backed Durable Objects are available on Cloudflare's Free plan within its current quotas; higher usage may require a paid plan. Check [Cloudflare Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) before deployment because allowances and rates can change. The local Node mode remains available and has no Cloudflare account or network dependency.
+Workers and SQLite-backed Durable Objects are available on Cloudflare plans within their quotas; higher usage may require a paid plan. Check [Cloudflare Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) before deployment because allowances and rates can change. Local Node mode remains available independently of Cloudflare.

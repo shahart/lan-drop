@@ -1,6 +1,6 @@
 # Large files, speed, ETA, and HTTPS
 
-LAN Drop 0.8.0 is designed to receive large files without collecting the entire file in a JavaScript array. **1.5 GB is a design/test target, not yet a guarantee of real-device end-to-end support.**
+LAN Drop 0.9.0 is designed to receive large files without collecting the entire file in a JavaScript array. **1.5 GB is a design/test target, not yet a guarantee of real-device end-to-end support.**
 
 ## Transfer implementation
 
@@ -101,3 +101,7 @@ Run real tests on each target combination before treating 1.5 GB as production-p
 - [MDN: secure contexts](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Secure_Contexts)
 - [Chrome 132: File System Access API on Android](https://developer.chrome.com/blog/new-in-chrome-132/)
 - [Web Platform Features Explorer: OPFS support](https://web-platform-dx.github.io/web-features-explorer/features/origin-private-file-system/)
+
+## Hosted discovery note
+
+Cloudflare hosted mode expires device presence after 20 seconds without polling. Mobile browsers may suspend background tabs beyond that window; returning to the page registers or refreshes presence again. Discovery groups devices by Cloudflare's observed public IP, which does not prove shared Wi-Fi membership. See [Cloudflare hosted mode](./CLOUDFLARE.md).

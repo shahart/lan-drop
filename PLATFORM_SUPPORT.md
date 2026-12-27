@@ -69,3 +69,8 @@ The Playwright E2E test uses Pixel 7 emulation in desktop Chrome and a desktop C
 Android may pause or throttle a background Chrome tab while the system file picker is open. LAN Drop therefore uses a **two-minute server-side presence grace period** (instead of 30 seconds), immediately polls again when the page becomes visible/focused, and allows a temporarily `disconnected` WebRTC peer connection up to 60 seconds to recover. The Choose files control follows the DataChannel's `readyState`: an open channel is the authoritative indication that `send()` is permitted. Temporary `RTCPeerConnection.connectionState` lag (including `connecting` or recoverable `disconnected`) does not disable an otherwise-open channel. Terminal peer states (`failed` or `closed`) and any non-open DataChannel disable file selection. A persistent failure requires reconnecting. If a transfer was active, reconnect to the same peer with both tabs still open to resume from the last receiver acknowledgement.
 
 This reduces false disconnects but cannot prevent Android from suspending a tab indefinitely or guarantee that a WebRTC connection survives every device/vendor power-management policy. Keep LAN Drop in the foreground during long transfers where possible.
+
+## Hosted discovery
+
+Cloudflare-hosted discovery uses the public IP observed by Cloudflare and expires presence after 20 seconds without a poll. A mobile browser suspended in the background can disappear until it resumes. Devices behind the same carrier NAT, corporate NAT, or VPN may appear together. This is separate from platform API availability and has not been validated on every physical device.
+

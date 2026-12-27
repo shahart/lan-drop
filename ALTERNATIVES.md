@@ -86,4 +86,7 @@ Compared with an FTP-style server, LAN Drop needs no client installation and ask
 
 ## Where LAN Drop fits
 
-LAN Drop is useful when you want to avoid installing a native client on the phone and desktop: open a browser on both devices, connect through a local Node.js host or a Cloudflare invite, and let the receiver approve. The actual file bytes travel directly over WebRTC. The local Node.js service is intended only for a trusted LAN; see [Security](./SECURITY.md).
+LAN Drop is useful when you want to avoid installing a native client on the phone and desktop: open a browser on both devices, connect through a local Node.js host or Cloudflare's automatic discovery, and let the receiver approve. The actual file bytes travel directly over WebRTC. The local Node.js service is intended only for a trusted LAN; see [Security](./SECURITY.md).
+
+Cloudflare-hosted LAN Drop uses automatic discovery grouped by the public IP observed by Cloudflare. Devices behind the same CGNAT, corporate NAT, or VPN may appear together, and this does not prove shared Wi-Fi membership. Each device confirms a connection and the receiver approves each file. File bytes still travel directly over WebRTC. See [Cloudflare hosted mode](./CLOUDFLARE.md).
+

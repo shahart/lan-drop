@@ -13,21 +13,32 @@ flowchart LR
         B <-->|HTTP(S) polling +\nSDP / ICE signaling| S
     end
     GH[GitHub Pages\nstatic preview only] -.-> U[Browser viewing preview]
+    CF[Cloudflare Worker +\nIP-scoped Durable Object]
+    A <-->|HTTPS poll + signaling| CF
+    B <-->|HTTPS poll + signaling| CF
 ```
 
 The Node.js host is a rendezvous point. It serves the app, maintains a temporary in-memory peer list, and relays WebRTC offer/answer/ICE messages. It does not receive or store the file payloads. Once the DataChannel is established, the file bytes flow directly between the browsers.
 
-## Connection and transfer sequence
+In hosted mode, Cloudflare serves the app and provides the rendezvous service. The Worker selects a Durable Object from the connecting device's observed public IP. That registry holds temporary device sessions and bounded signaling queues; it is not a global directory. This grouping can include devices behind the same carrier NAT, corporate NAT, or VPN and does not prove Wi-Fi membership.
+
+## Hosted connection and transfer sequence
 
 ```mermaid
 sequenceDiagram
     participant A as Sender browser
-    participant S as Local Node.js server
+    participant S as Local Node.js server or Cloudflare Worker
     participant B as Receiver browser
 
-    A->>S: Register + poll
-    B->>S: Register + poll
+    A->>S: Register + receive session token
+    B->>S: Register + receive session token
+    A->>S: Poll every 2–3 seconds
+    B->>S: Poll every 2–3 seconds
     S-->>A: B appears in peer list
+    A->>S: Connection request
+    S-->>B: Connection request
+    B->>S: Accept connection
+    Note over A,B: Smaller temporary ID owns offer creation
     A->>S: WebRTC offer + ICE candidates
     S-->>B: Queued offer + candidates on poll
     B->>S: WebRTC answer + ICE candidates
@@ -44,11 +55,14 @@ sequenceDiagram
     end
 ```
 
+Local Node mode keeps its independent in-memory API. It registers and polls on the local server and begins offer/answer negotiation when a user selects **Connect**. It does not use Cloudflare session tokens or connection-request signaling.
+
 ## Component responsibilities
 
 | Component | Responsibility | Does not do |
 |---|---|---|
-| `server.js` | Serves static assets over HTTP/HTTPS; holds temporary peer presence; relays signaling messages | Receive, store, or forward file payloads |
+| `server.js` | Local mode: serves static assets over HTTP/HTTPS; holds temporary peer presence; relays signaling messages | Receive, store, or forward file payloads |
+| `cloudflare/worker.js` | Hosted mode: serves assets; groups temporary presence and signaling by observed public IP; authenticates device API requests with random session tokens | Maintain a global directory, verify human identity, or receive file payloads |
 | `app.js` | Device registration/polling, WebRTC negotiation, receiver approval, sending and receiving | Upload files to the Node.js host |
 | WebRTC DataChannel | Carries file bytes directly between browsers using DTLS transport encryption | Require the Node.js host after the peer connection is established |
 | `transfer-storage.js` | Selects direct-save, OPFS, or bounded in-memory receive sink | Persist received file data on the Node.js server |
@@ -57,10 +71,11 @@ sequenceDiagram
 
 ## Network design
 
-- There is no external signaling service, cloud worker, STUN server, or TURN server configured by default. The app targets direct local-network connectivity.
+- Local mode uses no external signaling service. Hosted mode uses the Cloudflare Worker as a rendezvous/signaling service. Neither mode configures STUN or TURN. Both target direct peer connectivity.
 - The Node.js server binds to `0.0.0.0` so other devices can reach it. This is a network exposure decision, not an authentication mechanism. See [Security](./SECURITY.md).
 - A peer appearing in the device list means it contacted this server recently. It does **not** prove the device's identity or that it is physically on the same Wi-Fi. Wired devices or devices with routed access may also reach the host.
-- The server sees transient device IDs/names, client build IDs, presence timestamps, WebRTC signaling metadata (including SDP/ICE information), and client-reported picker, file-signal, offer, arrival, and decision events (filename and size). It queues signaling messages briefly in memory and does not receive file contents. Transfer-event logs are not authenticated proof that a transfer completed.
+- Local mode sees transient device IDs/names, build IDs, presence, signaling, and client-reported transfer events. Hosted mode sees temporary IDs/names/build IDs, presence, and signaling in an IP-scoped Durable Object; it does not accept the local-only transfer-event API. Both relay connection and file metadata only, never file contents.
+- Hosted session tokens authenticate API sessions, not a human or physical device. Public-IP grouping can include users behind CGNAT, corporate NAT, or VPN.
 - DTLS protects the WebRTC DataChannel transport. It does not authenticate the human or device at the other end.
 - Network isolation, client isolation, firewall rules, browser behavior, or routing can prevent a direct peer connection.
 

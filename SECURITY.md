@@ -1,13 +1,13 @@
-# LAN Drop security and safe operation
+﻿# LAN Drop security and safe operation
 
-**Scope:** this document describes the v0.8.0 implementation. LAN Drop is a convenience tool for trusted local networks. It is **not** a hardened multi-user service, an identity system, or a security boundary.
+**Scope:** this document describes the v0.9.0 implementation. LAN Drop is a convenience tool, not an identity system or security boundary. Local Node mode is intended for trusted local networks; Cloudflare discovery is scoped by observed public IP.
 
 ## Summary
 
 Do not expose the current server to the public internet or run it on a network you do not trust. On a private home LAN with trusted devices, temporary use is a more reasonable risk, but the current API has no application-level authentication and an untrusted LAN participant can interfere with the shared session.
 
-Cloudflare hosted mode serves the app and relays room signaling over HTTPS; file contents travel directly over the encrypted WebRTC DataChannel. Invite codes are seven-character bearer codes valid for 40 minutes. Anyone who obtains or guesses an active code may join the room, and the app does not verify device identity. Receiver approval is still required for each file.
-Room creation is limited to 10 requests per source IP per hour, and joins to 20 per source IP per 10 minutes. Each request counts, and devices behind the same public IP share limits. Polling and WebRTC signaling are not rate-limited.
+Cloudflare hosted mode serves the app and relays signaling over HTTPS; file contents travel directly over the encrypted WebRTC DataChannel. Devices are grouped by the public IP observed by Cloudflare. Users behind the same CGNAT, corporate NAT, or VPN may see one another, so this does not prove shared Wi-Fi membership or identity. Temporary random session tokens authenticate device API sessions, not people or physical devices. Incoming connection confirmation and file approval are still required.
+Hosted registration is limited to 30 requests per observed IP per minute and signaling to 120 per IP per minute. Polling is not rate-limited. Devices behind the same public IP share these limits.
 
 The process can technically remain running for days, but uptime does not make it safer. The relevant question is who can connect to the listening port during that time.
 
@@ -15,12 +15,12 @@ The process can technically remain running for days, but uptime does not make it
 
 `server.js` listens on `0.0.0.0` by default, so it accepts connections on all host interfaces, subject to host firewall and network routing. Its API includes:
 
-- `POST /api/register` — adds a client-supplied device ID and display name to the in-memory peer list. The server validates the ID's syntax, but does not authenticate the device.
-- `GET /api/poll` — returns the registered peer's pending messages and the visible peer list.
-- `POST /api/signal` — queues WebRTC signaling and small file-offer/receiver-decision metadata messages between registered IDs. File bytes do not use this endpoint.
-- `POST /api/event` � logs client-reported picker activity, file selection, signaling outcome, receiver arrival, and approval metadata (device IDs, filename, size) to the host terminal; it does not receive file bytes.
-- `POST /api/remove` — removes a listed peer based on a client-supplied requester ID. The current check only confirms that the requester ID is registered; it is not proof of ownership of that ID.
-- `POST /api/leave` — removes the supplied ID from the in-memory peer list. The current handler does not authenticate that the caller owns that ID.
+- `POST /api/register` ג€” adds a client-supplied device ID and display name to the in-memory peer list. The server validates the ID's syntax, but does not authenticate the device.
+- `GET /api/poll` ג€” returns the registered peer's pending messages and the visible peer list.
+- `POST /api/signal` ג€” queues WebRTC signaling and small file-offer/receiver-decision metadata messages between registered IDs. File bytes do not use this endpoint.
+- `POST /api/event` — logs client-reported picker activity, file selection, signaling outcome, receiver arrival, and approval metadata (device IDs, filename, size) to the host terminal; it does not receive file bytes.
+- `POST /api/remove` ג€” removes a listed peer based on a client-supplied requester ID. The current check only confirms that the requester ID is registered; it is not proof of ownership of that ID.
+- `POST /api/leave` ג€” removes the supplied ID from the in-memory peer list. The current handler does not authenticate that the caller owns that ID.
 
 Because registration and API operations are not bound to a cryptographically authenticated client session, a reachable untrusted client can register a device, appear in discovery, and attempt to spoof or disrupt session actions. Registered device IDs are included in peer-list responses. The `/api/leave` endpoint accepts a supplied ID without verifying ownership, and `/api/remove` only checks that the requester ID is registered; neither is strong authorization. The signaling endpoint likewise relies on registered ID strings rather than a cryptographically authenticated sender session. The server also has no general per-client request rate limiter. Request bodies and pending message queues have size/count bounds, but those limits are not a substitute for authentication or rate limiting.
 
@@ -43,7 +43,7 @@ Optional HTTPS encrypts the browser-to-Node.js connection when every client trus
 ## Practical operating guidance
 
 1. Use LAN Drop only on a private home/small-office network whose devices and users you trust.
-2. Do not use it on hotel, airport, café, guest, school, or other shared Wi-Fi.
+2. Do not use it on hotel, airport, cafֳ©, guest, school, or other shared Wi-Fi.
 3. Do not configure router port forwarding, UPnP exposure, or a public reverse proxy for port 3000.
 4. On Windows, allow inbound access only on a trusted **Private** network profile and restrict it to the local subnet. Do not allow Node.js or port 3000 on Public networks. See [Windows 11 setup](./WINDOWS.md).
 5. Run Node.js as a normal user, not as Administrator/root.
@@ -58,7 +58,7 @@ Optional HTTPS encrypts the browser-to-Node.js connection when every client trus
 |---|---|
 | Private home LAN with trusted devices | Reasonable for temporary personal use; still has no app-level authentication |
 | Shared apartment / office LAN | Avoid unless network access is restricted to trusted devices |
-| Guest Wi-Fi / hotel / airport / café | Do not run the server |
+| Guest Wi-Fi / hotel / airport / cafֳ© | Do not run the server |
 | Public internet or router port-forwarded host | Do not expose this version |
 
 ## iPhone and Android privacy controls
@@ -69,16 +69,19 @@ Mobile operating systems may show local-network access controls or prompts for a
 
 The following are not currently implemented as a complete security layer:
 
-- a session secret or authenticated device registration;
-- per-device authorization for polling, signaling, and removal;
+- authenticated registration for local Node mode; hosted tokens authenticate a session but do not verify device identity;
+- per-device authorization for local Node polling, signaling, and removal (hosted poll and signaling require a session token);
 - explicit authenticated pairing between the two WebRTC peers;
-- request rate limiting and connection/resource limits;
+- general request rate limiting and connection/resource limits for local Node mode (hosted registration and signaling are rate-limited by IP);
 - binding the server to a selected interface rather than `0.0.0.0`;
-- session membership controls for the local Node.js server (hosted Cloudflare rooms provide short-lived invite-code membership, but do not verify device identity).
+- session membership controls for the local Node.js server (hosted public-IP discovery does not verify device identity).
 
 Until these are implemented and tested, the safest policy is to keep the service on a trusted LAN and shut it down when not needed.
 
 
 ## Presence timeout and mobile backgrounding
 
-The server expires a device after **two minutes without a successful poll**. This is deliberately longer than a typical desktop heartbeat timeout because Android and iOS browsers can throttle a background tab while a system file picker or share sheet is open. The client polls immediately again when it becomes visible/focused. A longer timeout improves mobile usability but also means stale device entries can remain visible for up to roughly two minutes after a device disappears unexpectedly. It does not authenticate devices or make the service suitable for untrusted networks.
+Local Node mode expires a device after **two minutes without a successful poll** to allow for mobile background throttling. Cloudflare hosted mode expires discovery presence after **20 seconds** without a poll; a suspended mobile tab can disappear until it resumes. Both clients poll again when the page becomes visible or focused. Presence timeouts do not authenticate devices or make either service suitable for untrusted networks.
+
+
+

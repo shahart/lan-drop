@@ -189,30 +189,36 @@ test("Escape rejects the incoming-file modal instead of hiding a pending offer",
   }
 });
 
-test("hosted mode creates a QR invite and a second browser joins from its link", async ({ browser }) => {
+test("hosted mode discovers another browser and requires connection confirmation", async ({ browser }) => {
   const context = await browser.newContext({ serviceWorkers:"block" });
-  const owner = await context.newPage();
-  const code = "ABCDEFGHJKLMNPQRSTUVWXYZ23";
-  await owner.route("**/cloud-config.js", route => route.fulfill({contentType:"text/javascript",body:"window.__LANDROP_HOSTED__ = true;"}));
-  await owner.route("**/api/room/create", route => route.fulfill({json:{code,session:"owner-session"}}));
-  await owner.route("**/api/poll**", route => route.fulfill({json:{peers:[],messages:[]}}));
-  await owner.goto(baseURL);
-  await expect(owner.locator("#hostedPanel")).toBeVisible();
-  await owner.getByRole("button", {name:"Create invite"}).click();
-  await expect(owner.locator("#roomQr svg")).toBeVisible();
-  await expect(owner.locator("#roomCodeValue")).toHaveText(code);
-  await expect(owner.locator("#roomInviteLink")).toHaveValue(`${baseURL}/#room=${code}`);
-
-  const guest = await context.newPage();
-  let joinedBody;
-  await guest.route("**/cloud-config.js", route => route.fulfill({contentType:"text/javascript",body:"window.__LANDROP_HOSTED__ = true;"}));
-  await guest.route("**/api/room/join", async route => {
-    joinedBody=route.request().postDataJSON();
-    await route.fulfill({json:{code,session:"guest-session"}});
-  });
-  await guest.route("**/api/poll**", route => route.fulfill({json:{peers:[],messages:[]}}));
-  await guest.goto(`${baseURL}/#room=${code}`);
-  await expect(guest.locator("#roomQr svg")).toBeVisible();
-  expect(joinedBody).toMatchObject({code});
+  const devices=new Map();const inboxes=new Map();
+  const configure=async page=>{
+    const deviceId=page===owner?"00000000-0000-4000-8000-000000000001":"00000000-0000-4000-8000-000000000002";
+    await page.addInitScript(id=>Object.defineProperty(crypto,"randomUUID",{value:()=>id}),deviceId);
+    await page.route("**/cloud-config.js",route=>route.fulfill({contentType:"text/javascript",body:"window.__LANDROP_HOSTED__ = true;"}));
+    await page.route("**/api/register",async route=>{
+      const body=route.request().postDataJSON();devices.set(body.id,{id:body.id,name:body.name});inboxes.set(body.id,inboxes.get(body.id)||[]);
+      await route.fulfill({json:{ok:true,session:`session-${body.id}`}});
+    });
+    await page.route("**/api/poll**",async route=>{
+      const id=new URL(route.request().url()).searchParams.get("id");
+      await route.fulfill({json:{peers:[...devices.values()].filter(device=>device.id!==id),messages:(inboxes.get(id)||[]).splice(0)}});
+    });
+    await page.route("**/api/signal",async route=>{
+      const body=route.request().postDataJSON();inboxes.get(body.to)?.push({from:devices.get(body.from)||{id:body.from,name:"Device"},message:body.message});
+      await route.fulfill({json:{ok:true}});
+    });
+  };
+  const owner=await context.newPage();await configure(owner);await owner.goto(baseURL);
+  await expect(owner.locator("#peerList")).toContainText("No other devices");
+  const guest=await context.newPage();await configure(guest);await guest.goto(baseURL);
+  const guestName=await guest.locator("#deviceName").inputValue();
+  const guestPeer=owner.locator(".peer",{hasText:guestName});
+  await expect(guestPeer.getByRole("button",{name:"Connect"})).toBeVisible();
+  await guestPeer.getByRole("button",{name:"Connect"}).click();
+  await expect(guest.locator("#connectionRequest")).toBeVisible();
+  await guest.getByRole("button",{name:"Accept connection"}).click();
+  await expect(owner.locator("#peerState")).toHaveText("Connected",{timeout:30_000});
+  await expect(guest.locator("#peerState")).toHaveText("Connected",{timeout:30_000});
   await Promise.all([owner.close(),guest.close(),context.close()]);
 });

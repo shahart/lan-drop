@@ -13,9 +13,7 @@ const files=[
   "identity.js",
   "manifest.json",
   "icons/icon-192.png",
-  "icons/icon-512.png",
-  "vendor/qrcode-generator.mjs",
-  "vendor/qrcode-generator.LICENSE"
+  "icons/icon-512.png"
 ];
 await rm(out,{recursive:true,force:true});
 await mkdir(out,{recursive:true});

@@ -1,17 +1,16 @@
-import { createReceiveSink, getReceiveCapability, MAX_BUFFERED_RECEIVE_BYTES, safeFilename } from "./transfer-storage.js?v=0.8.0";
+import { createReceiveSink, getReceiveCapability, MAX_BUFFERED_RECEIVE_BYTES, safeFilename } from "./transfer-storage.js?v=0.9.0";
 import { createTransferMeter, formatBytes, formatTransferProgress } from "./transfer-metrics.js";
 import { isPeerTransferReady } from "./connection-state.js";
 import { createTransferDecisionWaiter } from "./transfer-protocol.js";
 import { createId } from "./identity.js";
-import qrcode from "./vendor/qrcode-generator.mjs";
 
 (() => {
   "use strict";
-  const BUILD_ID = "0.8.0";
+  const BUILD_ID = "0.9.0";
   const $ = id => document.getElementById(id);
   const deviceId = createId();
   const hostedMode = window.__LANDROP_HOSTED__ === true;
-  let hostedRoom = "", hostedSession = "";
+  let hostedSession = "", pendingConnectionRequest = null;
   function detectBrowserDeviceName() {
     const ua = navigator.userAgent || "";
     const platform = navigator.userAgentData?.platform || navigator.platform || "";
@@ -31,10 +30,6 @@ import qrcode from "./vendor/qrcode-generator.mjs";
     else if (/Win/i.test(platform) || /Windows/i.test(ua)) os = "Windows";
     else if (/Linux/i.test(platform) || /Linux/i.test(ua)) os = "Linux";
     return os ? `${browser} (${os})` : browser;
-  }
-  function isTargetIOSVersion() {
-    const match = navigator.userAgent.match(/OS (\d+)[._](\d+)[._](\d+)/);
-    return !!match && match[0].replace("OS ", "").replaceAll("_", ".") === "27.3.1";
   }
   let pc = null, channel = null, remotePeer = null, pendingIncoming = null, activeOutgoing = null, lastOutgoingName = "file";
   let busySending = false, connecting = false, remoteCandidates = [], localCandidates = [], signalingReady = false;
@@ -61,20 +56,21 @@ import qrcode from "./vendor/qrcode-generator.mjs";
   }
   async function api(path, options={}) {
     const headers={ "content-type":"application/json", ...(options.headers || {}) };
-    if (hostedMode && hostedRoom && hostedSession) { headers["x-room-code"]=hostedRoom; headers["x-room-session"]=hostedSession; }
+    if (hostedMode && hostedSession) headers["x-device-session"]=hostedSession;
     const response = await fetch(path, { ...options, headers });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || `Server error (${response.status})`);
     return data;
   }
   function logFileEvent(event, file, to) {
+    if(hostedMode)return;
     void api("/api/event", {
       method:"POST",
       body:JSON.stringify({ from:deviceId, to, event, name:file.name, size:file.size })
     }).catch(error => console.warn("Could not log transfer event:", error.message));
   }
   function logPickerEvent(event) {
-    if (!remotePeer) return;
+    if (!remotePeer || hostedMode) return;
     void api("/api/event", { method:"POST", body:JSON.stringify({ from:deviceId, to:remotePeer, event }) })
       .catch(error => console.warn("Could not log picker event:", error.message));
   }
@@ -101,34 +97,6 @@ import qrcode from "./vendor/qrcode-generator.mjs";
       : (peerState === "failed" || peerState === "closed")
         ? `Connection ${peerState}; reconnect before sending.`
         : `Waiting for the data channel to open (${channelState}; peer ${peerState}).`;
-  }
-  function renderHostedRoom(code, session) {
-    hostedRoom=code; hostedSession=session;
-    const invite=new URL(location.href);
-    invite.hash="room="+encodeURIComponent(code);
-    $("hostedStart").classList.add("hidden");
-    $("hostedJoinForm").classList.add("hidden");
-    $("hostedInvite").classList.remove("hidden");
-    $("roomCodeValue").textContent=code;
-    $("roomInviteLink").value=invite.href;
-    const qr=qrcode(0,"M"); qr.addData(invite.href); qr.make();
-    $("roomQr").innerHTML=qr.createSvgTag({cellSize:5,margin:4,scalable:true});
-    $("roomStatus").textContent="Room active. Share the invite with one other device.";
-    if (hostedMode) { $("nearbyPanel").classList.remove("hidden"); $("peerHeading").textContent="1. Devices in this invite"; $("discoveryHint").textContent="Only devices that joined this invite room appear here. Check the device name, then select Connect."; void poll(); }
-  }
-  async function createHostedRoom() {
-    try {
-      const result=await api("/api/room/create",{method:"POST",body:JSON.stringify({id:deviceId,name:$("deviceName").value.trim()||"My device"})});
-      renderHostedRoom(result.code,result.session);
-    } catch(error) { $("roomStatus").textContent="Could not create room: "+error.message; $("roomStatus").className="status bad"; $("hostedInvite").classList.remove("hidden"); }
-  }
-  async function joinHostedRoom(code) {
-    try {
-      code=String(code||"").trim().toUpperCase();
-      const result=await api("/api/room/join",{method:"POST",body:JSON.stringify({code,id:deviceId,name:$("deviceName").value.trim()||"My device"})});
-      history.replaceState(null,"",location.pathname+location.search);
-      renderHostedRoom(result.code,result.session);
-    } catch(error) { $("roomStatus").textContent="Could not join room: "+error.message; $("roomStatus").className="status bad"; $("hostedInvite").classList.remove("hidden"); $("hostedStart").classList.remove("hidden"); $("hostedJoinForm").classList.remove("hidden"); }
   }
   function releasePeerConnection(connection, message) {
     if (!connection || pc !== connection) return;
@@ -160,13 +128,6 @@ import qrcode from "./vendor/qrcode-generator.mjs";
     renderPeers();
   }
   function setupChannel(ch) {
-    // Temporary diagnostics
-    ch.addEventListener("open", () => {
-      console.log("[WebRTC] Data channel OPEN");
-    });
-    ch.addEventListener("error", (event) => {
-      console.error("[WebRTC] Data channel ERROR:", event);
-    });
     channel = ch; ch.binaryType = "arraybuffer"; ch.bufferedAmountLowThreshold = 256 * 1024;
     ch.onopen = () => {
       connecting = false; heartbeatMisses = 0; startHeartbeat(ch);
@@ -245,28 +206,7 @@ import qrcode from "./vendor/qrcode-generator.mjs";
     clearTimeout(disconnectTimer);
     disconnectTimer = null;
     remotePeer = peerId; remoteCandidates = []; localCandidates = []; signalingReady = false; connecting = true;
-    const connection = new RTCPeerConnection({ iceServers:[    {
-      urls: "stun:stun.l.google.com:19302"
-    }] });
-    // Temporary WebRTC diagnostics
-    connection.addEventListener("iceconnectionstatechange", () => {
-      console.log("[WebRTC] ICE connection:", connection.iceConnectionState);
-    });
-
-    connection.addEventListener("icegatheringstatechange", () => {
-      console.log("[WebRTC] ICE gathering:", connection.iceGatheringState);
-    });
-
-    connection.addEventListener("icecandidate", (event) => {
-      if (event.candidate) {
-        console.log("[WebRTC] Candidate:", event.candidate.type);
-      } else {
-        console.log("[WebRTC] Candidate gathering complete");
-      }
-    });
-    connection.addEventListener("connectionstatechange", () => {
-      console.log("[WebRTC] Connection:", connection.connectionState);
-    });
+    const connection = new RTCPeerConnection({ iceServers:[] });
     pc = connection;
     connection.onicecandidate = event => { if (!event.candidate) return; if (signalingReady) sendSignal({ type:"candidate", candidate:event.candidate }).catch(e => status(e.message,"bad")); else localCandidates.push(event.candidate); };
     connection.onconnectionstatechange = () => {
@@ -310,6 +250,11 @@ import qrcode from "./vendor/qrcode-generator.mjs";
     if (connecting || isTransferReady()) return;
     const peer = peers.find(p => p.id === peerId);
     if (!peer) return;
+    if(hostedMode){
+      try{remotePeer=peerId;connecting=true;status("Requesting a connection with "+peer.name+"…");updatePeer();renderPeers();await sendSignal({type:"connect-request"},peerId);}
+      catch(error){connecting=false;status("Could not request connection: "+error.message,"bad");updatePeer();renderPeers();}
+      return;
+    }
     try {
       const connection = newPeer(peerId, true);
       status("Connecting to " + peer.name + "…");
@@ -320,8 +265,15 @@ import qrcode from "./vendor/qrcode-generator.mjs";
     } catch (error) { connecting=false; status("Could not connect: " + error.message,"bad"); updatePeer(); }
   }
   async function handleSignal(from, message) {
-    if (message.type === "offer") {
-      if (isTransferReady() || connecting) {
+    if(message.type==="connect-request"&&hostedMode){
+      if(remotePeer===from.id&&connecting)return;
+      if(isTransferReady()||pc||pendingConnectionRequest){await sendSignal({type:"busy"},from.id);return;}
+      pendingConnectionRequest=from;$("connectionRequestName").textContent=from.name;$("connectionRequest").classList.remove("hidden");
+      if(typeof $("connectionRequest").showModal==="function"&&!$("connectionRequest").open)$("connectionRequest").showModal();else $("connectionRequest").setAttribute("open","");
+    } else if(message.type==="connect-accepted"&&hostedMode&&from.id===remotePeer&&deviceId<from.id){
+      await createOfferTo(from);
+    } else if(message.type==="offer") {
+      if (isTransferReady() || pc) {
         await api("/api/signal", { method:"POST", body:JSON.stringify({from:deviceId,to:from.id,message:{type:"busy"}}) });
         return;
       }
@@ -348,6 +300,19 @@ import qrcode from "./vendor/qrcode-generator.mjs";
     } else if (message.type === "busy") {
       connecting=false; status(from.name + " is busy right now."); updatePeer();
     }
+  }
+  async function createOfferTo(peer){
+    if(pc||isTransferReady())return;
+    try{const connection=newPeer(peer.id,true);status("Connecting to "+peer.name+"…");const offer=await connection.createOffer();await connection.setLocalDescription(offer);await sendSignal({type:"offer",description:connection.localDescription},peer.id);await publishLocalCandidates();}
+    catch(error){connecting=false;status("Could not connect: "+error.message,"bad");updatePeer();}
+  }
+  async function decideConnection(accepted){
+    const peer=pendingConnectionRequest;if(!peer)return;pendingConnectionRequest=null;
+    const dialog=$("connectionRequest");if(typeof dialog.close==="function"&&dialog.open)dialog.close();else dialog.removeAttribute("open");dialog.classList.add("hidden");
+    try{if(!accepted){await sendSignal({type:"busy"},peer.id);status(peer.name+"’s connection request was declined.");return;}
+      remotePeer=peer.id;connecting=true;updatePeer();
+      if(deviceId<peer.id)await createOfferTo(peer);else{await sendSignal({type:"connect-accepted"},peer.id);status("Accepted. Waiting for "+peer.name+" to connect…");}
+    }catch(error){connecting=false;remotePeer=null;status("Could not respond to connection: "+error.message,"bad");updatePeer();}
   }
   function openIncomingDialog() {
     const dialog=$("incoming");
@@ -393,7 +358,6 @@ import qrcode from "./vendor/qrcode-generator.mjs";
         ? "Connected to another device. You can send or receive files."
         : connecting ? "Connecting to the other device..."
         : peers.length ? "No other devices are available to connect right now."
-        : hostedRoom ? "Waiting for another device to join this invite."
         : "No other devices are open in LAN Drop yet. Open this page on another device.";
       list.append(empty); return;
     }
@@ -405,8 +369,7 @@ import qrcode from "./vendor/qrcode-generator.mjs";
       meta.append(name,seen);
       const actions=document.createElement("div"); actions.className="peer-actions";
       const button=document.createElement("button"); button.textContent="Connect"; button.disabled=connecting || isTransferReady(); button.addEventListener("click",()=>connectTo(peer.id));
-      const remove=document.createElement("button"); remove.className="danger"; remove.textContent="Remove"; remove.title="Remove this device from the current LAN Drop session"; remove.addEventListener("click",()=>removeDevice(peer));
-      actions.append(button,remove); item.append(meta,actions); list.append(item);
+      actions.append(button); item.append(meta,actions); list.append(item);
     }
   }
   function formatLastSeen(timestamp) {
@@ -415,38 +378,24 @@ import qrcode from "./vendor/qrcode-generator.mjs";
     if (seconds < 60) return `${seconds}s ago`;
     return `${Math.floor(seconds / 60)}m ago`;
   }
-  async function removeDevice(peer) {
-    if (!confirm(`Remove "${peer.name}" from this LAN Drop session? Its current page will be disconnected from discovery.`)) return;
-    try {
-      await api("/api/remove", {method:"POST",body:JSON.stringify({requesterId:deviceId,targetId:peer.id})});
-      peers = peers.filter(p => p.id !== peer.id);
-      if (remotePeer === peer.id) {
-        if (pc) pc.close();
-        pc = null; channel = null; remotePeer = null; connecting = false; updatePeer();
-      }
-      status("Device removed.");
-      renderPeers();
-    } catch (error) { status("Could not remove device: " + error.message,"bad"); }
-  }
   async function poll() {
-    if (hostedMode && !hostedSession) return;
     if (pollInFlight) return;
     pollInFlight = true;
     const generation=++pollGeneration;
     const controller=new AbortController();
     pollController=controller;
     try {
-      if (!hostedMode) await api("/api/register", {method:"POST",body:JSON.stringify({id:deviceId,name:$("deviceName").value.trim() || "My device",build:BUILD_ID}),signal:controller.signal});
+      if (!hostedMode || !hostedSession) {
+        const registration=await api("/api/register", {method:"POST",body:JSON.stringify({id:deviceId,name:$("deviceName").value.trim() || "My device",build:BUILD_ID}),signal:controller.signal});
+        if(hostedMode)hostedSession=registration.session;
+      }
       const result=await api("/api/poll?id="+encodeURIComponent(deviceId),{signal:controller.signal});
       peers=result.peers; renderPeers();
       for (const entry of result.messages) await handleSignal(entry.from,entry.message);
       if (!connecting && !isTransferReady()) status("Ready. Select a device above to connect.","good");
     } catch (error) {
       if (error.name === "AbortError") return;
-      if (error.message.includes("This device was removed")) {
-        status("This device was removed from the session. Reload this page to rejoin.","bad");
-        return;
-      }
+      if(hostedMode&&error.message.includes("session is invalid or expired"))hostedSession="";
       status("Can't reach the LAN Drop server: " + error.message,"bad");
     } finally {
       if (generation !== pollGeneration) return;
@@ -457,7 +406,6 @@ import qrcode from "./vendor/qrcode-generator.mjs";
     }
   }
   function resumePresence() {
-    if (hostedMode && !hostedSession) return;
     if (document.visibilityState === "hidden") return;
     updatePeer();
     clearTimeout(pollTimer);
@@ -823,27 +771,21 @@ import qrcode from "./vendor/qrcode-generator.mjs";
   $("incoming").addEventListener("cancel",event=>{event.preventDefault();if(pendingIncoming)$("reject").click();else closeIncomingDialog();});
   const drop=$("drop");["dragenter","dragover"].forEach(type=>drop.addEventListener(type,e=>{e.preventDefault();drop.style.borderColor="#70d6b2";}));["dragleave","drop"].forEach(type=>drop.addEventListener(type,e=>{e.preventDefault();drop.style.borderColor="";}));
   drop.addEventListener("drop",async e=>{if(!isTransferReady()){transfer("Connect to another device first.");return;}for(const file of e.dataTransfer.files)await sendFile(file);});
-  window.addEventListener("beforeunload",()=>{navigator.sendBeacon("/api/leave",new Blob([JSON.stringify(hostedMode?{id:deviceId,roomCode:hostedRoom,session:hostedSession}:{id:deviceId})],{type:"application/json"}));if(pc)pc.close();});
+  window.addEventListener("beforeunload",()=>{navigator.sendBeacon("/api/leave",new Blob([JSON.stringify(hostedMode?{session:hostedSession}:{id:deviceId})],{type:"application/json"}));if(pc)pc.close();});
   const deviceNameInput = $("deviceName");
   if (!deviceNameInput.value.trim() || deviceNameInput.value.trim() === "My device") {
     deviceNameInput.value = detectBrowserDeviceName();
   }
   if (hostedMode) {
-    $("hostedPanel").classList.remove("hidden");
     $("appSubtitle").textContent="Direct file transfer; signaling via Cloudflare";
-    $("aboutDescription").textContent="Files travel directly between browsers over an encrypted WebRTC DataChannel. Cloudflare hosts the app and relays invite-room signaling only; file contents are not sent to Cloudflare. Invite codes grant access to a two-device room and are not identity verification.";
-    $("appFoot").textContent=/^G-[A-Z0-9]+$/.test(window.__LANDROP_GA_ID__||"")?"File contents travel directly between browsers and are not sent to Google. Keep both pages open during transfer.":"Keep both pages open during transfer. Internet access is needed for the hosted page and signaling; WebRTC file traffic travels directly when the network allows it.";
-    $("connectionStatus").textContent="Create an invite or join with a code to discover the other device.";
-    $("createRoom").addEventListener("click",()=>void createHostedRoom());
-    $("joinRoom").addEventListener("click",()=>{ $("hostedJoinForm").classList.remove("hidden"); $("roomCodeInput").focus(); });
-    $("joinRoomSubmit").addEventListener("click",()=>void joinHostedRoom($("roomCodeInput").value.trim()));
-    $("roomCodeInput").addEventListener("keydown",event=>{if(event.key==="Enter")void joinHostedRoom(event.currentTarget.value.trim());});
-    $("copyInvite").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("roomInviteLink").value);$("roomStatus").textContent="Invite copied.";}catch{$("roomInviteLink").select();document.execCommand("copy");$("roomStatus").textContent="Invite copied.";}});
-    $("copyCode").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(hostedRoom);$("roomStatus").textContent="Invite code copied.";}catch{$("roomCodeValue").focus?.();$("roomStatus").textContent="Select and copy the invite code above.";}});
-    $("shareInvite").addEventListener("click",async()=>{const data={title:"LAN Drop invite",text:"Join my LAN Drop room",url:$("roomInviteLink").value};try{if(navigator.share)await navigator.share(data);else {await navigator.clipboard.writeText(data.url);$("roomStatus").textContent="Invite copied.";}}catch(error){if(error.name!=="AbortError")$("roomStatus").textContent="Could not share invite: "+error.message;}});
-    $("leaveRoom").addEventListener("click",async()=>{try{await api("/api/leave",{method:"POST",body:JSON.stringify({id:deviceId})});}catch{};if(pc)releasePeerConnection(pc,"Left the invite room.");hostedRoom="";hostedSession="";peers=[];$("hostedInvite").classList.add("hidden");$("hostedStart").classList.remove("hidden");history.replaceState(null,"",location.pathname+location.search);$("connectionStatus").textContent="Create an invite or join with a code to discover the other device.";});
-    const inviteCode=new URLSearchParams(location.hash.slice(1)).get("room");
-    if(inviteCode) void joinHostedRoom(inviteCode); else { $("nearbyPanel").classList.add("hidden"); $("peerList").replaceChildren(); }
+    $("aboutDescription").textContent="Files travel directly between browsers over an encrypted WebRTC DataChannel. Cloudflare hosts the app and relays connection signaling only; file contents are not sent to Cloudflare. Devices are grouped by the public IP Cloudflare sees, which can include devices behind the same carrier, corporate NAT, or VPN.";
+    $("appFoot").textContent="Keep both pages open during transfer. Internet access is needed for the hosted page and signaling; direct WebRTC connectivity depends on the network.";
+    $("peerHeading").textContent="1. Available devices";
+    $("discoveryHint").textContent="Devices sharing the public IP Cloudflare sees can appear here. This does not verify identity or Wi-Fi membership; confirm the device before connecting.";
+    $("connectionStatus").textContent="Finding available devices…";
+    $("connectAccept").addEventListener("click",()=>void decideConnection(true));
+    $("connectReject").addEventListener("click",()=>void decideConnection(false));
+    void poll();
   } else poll();
   if("serviceWorker" in navigator){
     const appPath=new URL(".",location.href).pathname;

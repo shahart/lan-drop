@@ -96,3 +96,9 @@ Open `https://<windows-host-LAN-IP>:3000` on each client. The certificate must i
 ## Windows security notes
 
 Run Node.js as a standard user, not as Administrator. Use LAN Drop only on trusted networks and stop the process when finished. The current server has no application-level authentication; see [Security](./SECURITY.md).
+
+## Cloudflare hosted mode
+
+The Cloudflare-hosted app does not require a Windows computer to run 
+pm start. Open the hosted HTTPS page on each device. Discovery is based on the public IP Cloudflare observes, not the local Wi-Fi network, so users behind shared NAT or VPN egress may also appear. See [Cloudflare hosted mode](./CLOUDFLARE.md).
+
