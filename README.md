@@ -8,7 +8,7 @@ AirDrop -> LanDrop: in-house wifi transfers.
 
 <img src="./icons/icon.png" width="10%">
 
-**Version 0.9.0 — browser-to-browser file transfer with local Node.js and Cloudflare hosted modes.**
+**Version 0.9.1 — browser-to-browser file transfer with local Node.js and Cloudflare hosted modes.**
 
 LAN Drop is a browser-based way to send files between devices on a reachable local network. One computer runs a small Node.js host for the web app, device discovery, and WebRTC signaling. Once connected, the browsers send file bytes directly to each other over a DTLS-encrypted WebRTC DataChannel; the Node.js host is not in the file-data path.
 
@@ -41,7 +41,7 @@ This is the simple HTTP mode. On remote devices, it supports memory-fallback rec
 | Guide | Contents |
 |---|---|
 | [Architecture](./ARCHITECTURE.md) | Runtime topology, WebRTC sequence, components, privacy boundaries, and why a local Node.js host is needed |
-| [Security](./SECURITY.md) | Current v0.9.0 threat model, network exposure, limitations, and safe-use recommendations |
+| [Security](./SECURITY.md) | Current v0.9.1 threat model, network exposure, limitations, and safe-use recommendations |
 | [Large files, speed, and ETA](./LARGE_FILES.md) | Streaming receive modes, HTTPS setup, 1.5 GB target, throughput and ETA behavior |
 | [Platform support](./PLATFORM_SUPPORT.md) | Windows, Android, macOS, iOS/iPadOS, Linux, and browser API compatibility matrix |
 | [Windows 11 setup](./WINDOWS.md) | Native Node.js setup, PowerShell commands, firewall, LAN access, and HTTPS |

@@ -1,4 +1,4 @@
-import { createReceiveSink, getReceiveCapability, MAX_BUFFERED_RECEIVE_BYTES, safeFilename } from "./transfer-storage.js?v=0.9.0";
+import { createReceiveSink, getReceiveCapability, MAX_BUFFERED_RECEIVE_BYTES, safeFilename } from "./transfer-storage.js?v=0.9.1";
 import { createTransferMeter, formatBytes, formatTransferProgress } from "./transfer-metrics.js";
 import { isPeerTransferReady } from "./connection-state.js";
 import { createTransferDecisionWaiter } from "./transfer-protocol.js";
@@ -6,11 +6,12 @@ import { createId } from "./identity.js";
 
 (() => {
   "use strict";
-  const BUILD_ID = "0.9.0";
+  const BUILD_ID = "0.9.1";
   const $ = id => document.getElementById(id);
   const deviceId = createId();
   const hostedMode = window.__LANDROP_HOSTED__ === true;
   let hostedSession = "", pendingConnectionRequest = null;
+  let registeredDeviceName = "", hostedNameUpdateInFlight = false, hostedNameUpdatePending = false;
   function detectBrowserDeviceName() {
     const ua = navigator.userAgent || "";
     const platform = navigator.userAgentData?.platform || navigator.platform || "";
@@ -61,6 +62,29 @@ import { createId } from "./identity.js";
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || `Server error (${response.status})`);
     return data;
+  }
+  function currentDeviceName() {
+    return $("deviceName").value.trim().slice(0, 40) || "My device";
+  }
+  async function syncHostedDeviceName() {
+    if (!hostedMode) return;
+    hostedNameUpdatePending = true;
+    if (!hostedSession || hostedNameUpdateInFlight) return;
+    hostedNameUpdateInFlight = true;
+    try {
+      while (hostedNameUpdatePending && hostedSession) {
+        hostedNameUpdatePending = false;
+        const name = currentDeviceName();
+        if (name === registeredDeviceName) continue;
+        await api("/api/register", {
+          method:"POST",
+          body:JSON.stringify({ id:deviceId, name, build:BUILD_ID })
+        });
+        registeredDeviceName = name;
+      }
+    } finally {
+      hostedNameUpdateInFlight = false;
+    }
   }
   function logFileEvent(event, file, to) {
     if(hostedMode)return;
@@ -386,8 +410,13 @@ import { createId } from "./identity.js";
     pollController=controller;
     try {
       if (!hostedMode || !hostedSession) {
-        const registration=await api("/api/register", {method:"POST",body:JSON.stringify({id:deviceId,name:$("deviceName").value.trim() || "My device",build:BUILD_ID}),signal:controller.signal});
-        if(hostedMode)hostedSession=registration.session;
+        const name = currentDeviceName();
+        const registration=await api("/api/register", {method:"POST",body:JSON.stringify({id:deviceId,name,build:BUILD_ID}),signal:controller.signal});
+        if(hostedMode) {
+          hostedSession=registration.session;
+          registeredDeviceName=name;
+          void syncHostedDeviceName().catch(error => status("Could not update device name: " + error.message,"bad"));
+        }
       }
       const result=await api("/api/poll?id="+encodeURIComponent(deviceId),{signal:controller.signal});
       peers=result.peers; renderPeers();
@@ -776,6 +805,9 @@ import { createId } from "./identity.js";
   if (!deviceNameInput.value.trim() || deviceNameInput.value.trim() === "My device") {
     deviceNameInput.value = detectBrowserDeviceName();
   }
+  deviceNameInput.addEventListener("change", () => {
+    void syncHostedDeviceName().catch(error => status("Could not update device name: " + error.message,"bad"));
+  });
   if (hostedMode) {
     $("appSubtitle").textContent="Direct file transfer; signaling via Cloudflare";
     $("aboutDescription").textContent="Files travel directly between browsers over an encrypted WebRTC DataChannel. Cloudflare hosts the app and relays connection signaling only; file contents are not sent to Cloudflare. Devices are grouped by the public IP Cloudflare sees, which can include devices behind the same carrier, corporate NAT, or VPN.";

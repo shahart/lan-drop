@@ -1,6 +1,6 @@
 ﻿# LAN Drop security and safe operation
 
-**Scope:** this document describes the v0.9.0 implementation. LAN Drop is a convenience tool, not an identity system or security boundary. Local Node mode is intended for trusted local networks; Cloudflare discovery is scoped by observed public IP.
+**Scope:** this document describes the v0.9.1 implementation. LAN Drop is a convenience tool, not an identity system or security boundary. Local Node mode is intended for trusted local networks; Cloudflare discovery is scoped by observed public IP.
 
 ## Summary
 

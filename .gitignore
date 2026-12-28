@@ -15,3 +15,4 @@ lan-drop-key.pem
 .env*
 !.env.example
 .cloudflare/
+.vscode/

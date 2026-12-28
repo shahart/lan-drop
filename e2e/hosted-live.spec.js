@@ -27,6 +27,10 @@ test("deployed Cloudflare discovery connects browsers and transfers approved fil
     expect(await sender.evaluate(()=>window.__LANDROP_HOSTED__)).toBe(true);
     await receiver.goto(`${hostedURL}/?${validation}-receiver`);
     const receiverName=await receiver.locator("#deviceName").inputValue();
+    const renamedSenderName=`Renamed phone ${Date.now()}`;
+    await sender.locator("#deviceName").fill(renamedSenderName);
+    await sender.locator("#deviceName").press("Tab");
+    await expect(receiver.locator(".peer")).toContainText(renamedSenderName,{timeout:15_000});
     const senderPeer=sender.locator(".peer",{hasText:receiverName});
     await expect(senderPeer.getByRole("button",{name:"Connect"})).toBeVisible({timeout:30_000});
     await senderPeer.getByRole("button",{name:"Connect"}).click();

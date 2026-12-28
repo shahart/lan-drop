@@ -1,6 +1,6 @@
 {
   "name": "lan-drop",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "private": true,
   "description": "Simple local-network peer-to-peer file transfer with automatic device discovery",
   "scripts": {

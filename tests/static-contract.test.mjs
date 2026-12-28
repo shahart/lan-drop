@@ -19,6 +19,8 @@ test("UI offers automatic nearby-device discovery, not manual SDP fields", () =>
   assert.doesNotMatch(js, /\/api\/remove/);
   assert.match(js, /Last seen/);
   assert.match(js, /formatLastSeen/);
+  assert.match(js, /deviceNameInput\.addEventListener\("change"/);
+  assert.match(js, /syncHostedDeviceName/);
   assert.match(html, new RegExp(`>v${packageJson.version.replaceAll(".", "\\.")}<`));
 });
 

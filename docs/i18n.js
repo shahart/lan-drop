@@ -56,7 +56,7 @@
     "Received file": "קובץ שהתקבל",
     "Sample preview": "תצוגה מקדימה לדוגמה",
     "Local-network file transfer · No cloud service": "העברת קבצים ברשת המקומית · ללא שירות ענן",
-    "UI preview · v0.9.0": "תצוגה מקדימה · v0.9.0",
+    "UI preview · v0.9.1": "תצוגה מקדימה · v0.9.1",
     "Static preview only — this page does not transfer files.": "תצוגה מקדימה בלבד — דף זה אינו מעביר קבצים.",
     "The controls are illustrative and the devices below are sample examples. To discover real devices and send files, run the Node.js server from this repository and open its LAN address on each device.": "הכפתורים והמכשירים המוצגים הם להמחשה בלבד. כדי לאתר מכשירים אמיתיים ולשלוח קבצים, הפעילו את שרת Node.js מהמאגר ופתחו את כתובת הרשת המקומית שלו בכל מכשיר.",
     "2 sample devices": "2 מכשירים לדוגמה",

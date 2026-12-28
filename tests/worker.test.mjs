@@ -30,6 +30,20 @@ test("IP registry issues authenticated sessions and relays signaling between dis
   assert.equal(oversized.status,400);
 });
 
+test("registered device can update its name with its existing session",async()=>{
+  const {call}=roomHarness();
+  const first=await call("/api/register",{method:"POST",body:{id:"device-one-123",name:"Desktop",build:"test"}});
+  const second=await call("/api/register",{method:"POST",body:{id:"device-two-123",name:"Phone"}});
+  const update=await call("/api/register",{method:"POST",session:first.data.session,body:{id:"device-one-123",name:"Renamed Desktop",build:"test"}});
+  assert.equal(update.status,200);
+  const visible=await call("/api/poll",{session:second.data.session});
+  assert.equal(visible.data.peers.find(peer=>peer.id==="device-one-123").name,"Renamed Desktop");
+  const rejected=await call("/api/register",{method:"POST",session:"wrong-session",body:{id:"device-one-123",name:"Spoofed name"}});
+  assert.equal(rejected.status,409);
+  const stillVisible=await call("/api/poll",{session:second.data.session});
+  assert.equal(stillVisible.data.peers.find(peer=>peer.id==="device-one-123").name,"Renamed Desktop");
+});
+
 test("presence expires after twenty seconds and leave unregisters the session",async()=>{
   const {call,store,room}=roomHarness();
   const first=await call("/api/register",{method:"POST",body:{id:"device-one-123",name:"Desktop"}});

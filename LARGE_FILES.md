@@ -1,6 +1,6 @@
 # Large files, speed, ETA, and HTTPS
 
-LAN Drop 0.9.0 is designed to receive large files without collecting the entire file in a JavaScript array. **1.5 GB is a design/test target, not yet a guarantee of real-device end-to-end support.**
+LAN Drop 0.9.1 is designed to receive large files without collecting the entire file in a JavaScript array. **1.5 GB is a design/test target, not yet a guarantee of real-device end-to-end support.**
 
 ## Transfer implementation
 
